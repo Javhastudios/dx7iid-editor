@@ -1,0 +1,71 @@
+DX7IID EDITOR para macOS (Intel y Apple Silicon)
+================================================
+
+Es el editor del Yamaha DX7IID convertido en plugin. Lo pones en una pista de Ableton (o
+cualquier DAW) y controla el sinte mientras suena la producción: cada parámetro del editor
+se puede automatizar en el DAW y el plugin manda los cambios al DX7IID por MIDI.
+
+Contenido
+---------
+  DX7IID Editor.vst3       El plugin VST3 (Ableton Live, Cubase, Reaper...).
+  DX7IID Editor.component  El plugin Audio Unit (Ableton Live, Logic...).
+  DX7IID Editor.app        La aplicación independiente (el editor sin DAW).
+
+Instalar
+--------
+Copia los archivos en estas carpetas (Finder > Ir > Ir a la carpeta...):
+    DX7IID Editor.vst3       ->  ~/Library/Audio/Plug-Ins/VST3/
+    DX7IID Editor.component  ->  ~/Library/Audio/Plug-Ins/Components/
+El plugin no está firmado con una cuenta de desarrollador de Apple. ANTES de abrir el DAW,
+quita la cuarentena en Terminal:
+    xattr -cr ~/Library/Audio/Plug-Ins/VST3/"DX7IID Editor.vst3"
+    xattr -cr ~/Library/Audio/Plug-Ins/Components/"DX7IID Editor.component"
+Truco: escribe  xattr -cr  (con un espacio al final) y arrastra el archivo a la ventana de Terminal.
+
+En Ableton Live: Ajustes > Plug-ins > "Usar carpeta de sistema VST3: Sí" y pulsa
+"Volver a escanear" con la tecla Alt pulsada. Aparece en Plug-ins > Javhastudios > DX7IID Editor.
+
+Cómo se usa en Ableton
+----------------------
+1. Crea una pista MIDI y pon en ella DX7IID Editor (es un instrumento).
+2. Arriba, en el editor, elige:
+     OUT (SYNTH DATA)  el puerto MIDI que va al DX7IID, y su canal.
+     IN (SYNTH DATA)   el puerto que viene del DX7IID (para pedirle voces y bancos).
+     DEVICE NUMBER     el mismo que tiene el sinte.
+   El plugin abre esos puertos por su cuenta: Ableton no deja salir SysEx de los plugins,
+   así que no hace falta (ni sirve) configurar nada de SysEx en Live.
+3. Las notas de los clips de esa pista también van al sinte por el puerto OUT (casilla
+   NOTES -> SYNTH, en la cabecera del editor). Si prefieres usar el dispositivo External
+   Instrument de Live para las notas, desmarca esa casilla para no mandarlas dos veces.
+4. Para oír el DX7IID, crea una pista de audio con la entrada de tu interfaz donde está
+   conectado el sinte y ponla en monitorizar "In".
+
+Automatizar
+-----------
+Todos los parámetros de la voz (6 operadores con sus envolventes, algoritmo, feedback, LFO,
+pitch EG, operadores ON/OFF), los adicionales del DX7II (ACED) y los de performance aparecen
+en la lista de automatización de la pista (227 en total).
+  - Para grabar: activa la grabación de automatización de Live y mueve los controles del
+    editor; quedan grabados como en cualquier plugin.
+  - Para dibujar: elige el parámetro en el desplegable de la pista y dibuja la curva.
+  - Si la ventana del editor está abierta, verás los controles moverse con la automatización.
+El cable MIDI es lento: si automatizas muchos parámetros a la vez, el plugin manda solo el
+último valor de cada uno para no saturar el sinte. Algunos cambios (por ejemplo las
+envolventes) el DX7IID los aplica en la siguiente nota.
+
+Abrir el proyecto otro día
+--------------------------
+El proyecto guarda los puertos elegidos, la voz, las librerías cargadas y todo lo que hayas
+hecho en el editor. Con la casilla SEND VOICE ON LOAD marcada, al abrir el proyecto el plugin
+manda la voz guardada al sinte (solo a su memoria de edición, no a los bancos).
+
+Archivos
+--------
+LOAD / SAVE .SYX y EXPORT / IMPORT JSON abren los diálogos normales de macOS. Por defecto
+se guardan en Documentos/DX7IID Editor.
+
+La aplicación independiente
+---------------------------
+Arrastra "DX7IID Editor.app" a Aplicaciones y quita la cuarentena:
+    xattr -cr "/Applications/DX7IID Editor.app"
+Si macOS no la deja abrir: Ajustes del Sistema > Privacidad y seguridad > "Abrir igualmente".

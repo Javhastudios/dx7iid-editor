@@ -1,0 +1,123 @@
+name: Compilar DX7IID Editor
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # para publicar la release cuando se sube una etiqueta v*
+
+jobs:
+  # Comprueba el plugin contra el editor web original, sin sinte ni DAW
+  pruebas:
+    name: Pruebas (plugin frente al editor web)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Parámetros y mensajes SysEx iguales que el editor web
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -ISource -o protocol_dump tests/protocol_dump.cpp
+          node tests/protocol_check.mjs ./protocol_dump
+
+      - name: El editor web completo funciona con el puente del plugin
+        run: |
+          (cd tests && npm install --no-audit --no-fund)
+          node tests/bridge_check.mjs ./protocol_dump
+
+      - name: Dependencias de JUCE
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype6-dev libfontconfig1-dev libx11-dev \
+            libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
+            libgl1-mesa-dev libwebkit2gtk-4.1-dev libgtk-3-dev xvfb
+
+      - name: Procesador (automatización, notas, estado del proyecto)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --target dx7_smoke --parallel 4
+          xvfb-run -a ./build/dx7_smoke_artefacts/Release/dx7_smoke
+
+  macos:
+    name: macOS (VST3, AU y app)
+    needs: pruebas
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+
+      - name: Compilar
+        run: cmake --build build --config Release --target DX7IIDEditor_All --parallel 4
+
+      - name: Editor real en el navegador de macOS
+        timeout-minutes: 5
+        run: |
+          cmake --build build --config Release --target dx7_editor_test --parallel 4
+          ./build/dx7_editor_test_artefacts/Release/dx7_editor_test.app/Contents/MacOS/dx7_editor_test
+
+      - name: Comprobar versión mínima de macOS
+        run: |
+          A="build/DX7IIDEditor_artefacts/Release"
+          for bin in "$A/VST3/DX7IID Editor.vst3/Contents/MacOS/DX7IID Editor" \
+                     "$A/AU/DX7IID Editor.component/Contents/MacOS/DX7IID Editor" \
+                     "$A/Standalone/DX7IID Editor.app/Contents/MacOS/DX7IID Editor"; do
+            echo "== $bin"; lipo -info "$bin"
+            for arch in x86_64 arm64; do
+              MIN=$(otool -arch $arch -l "$bin" | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit} /LC_VERSION_MIN_MACOSX/{g=1} g&&/version/{print $2; exit}')
+              echo "   $arch: macOS mínimo $MIN"
+              if [ "$arch" = "x86_64" ] && [ "$MIN" != "10.13" ]; then echo "::error::$bin ($arch) exige macOS $MIN"; exit 1; fi
+            done
+          done
+
+      - name: Firma ad hoc
+        run: |
+          A="build/DX7IIDEditor_artefacts/Release"
+          for b in "$A/Standalone/DX7IID Editor.app" "$A/VST3/DX7IID Editor.vst3" "$A/AU/DX7IID Editor.component"; do
+            codesign --force --deep --sign - "$b"
+          done
+
+      - name: Validar el VST3 con pluginval
+        run: |
+          curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pv.zip
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 180000 \
+            "build/DX7IIDEditor_artefacts/Release/VST3/DX7IID Editor.vst3"
+
+      - name: Validar el AU con auval
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/DX7IIDEditor_artefacts/Release/AU/DX7IID Editor.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -v aumu Dx7e Javh
+
+      - name: Empaquetar
+        run: |
+          A="build/DX7IIDEditor_artefacts/Release"
+          mkdir -p "dist/DX7IID Editor"
+          cp -R "$A/Standalone/DX7IID Editor.app" "dist/DX7IID Editor/"
+          cp -R "$A/VST3/DX7IID Editor.vst3" "dist/DX7IID Editor/"
+          cp -R "$A/AU/DX7IID Editor.component" "dist/DX7IID Editor/"
+          cp packaging/LEEME-Mac.txt "dist/DX7IID Editor/LEEME.txt"
+          hdiutil create -volname "DX7IID Editor" -srcfolder "dist/DX7IID Editor" -ov -format UDZO DX7IIDEditor-macOS.dmg
+
+      - name: Subir resultado
+        uses: actions/upload-artifact@v4
+        with:
+          name: DX7IIDEditor-macOS
+          path: DX7IIDEditor-macOS.dmg
+          if-no-files-found: error
+
+      - name: Publicar release (al subir una etiqueta v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: DX7IIDEditor-macOS.dmg
